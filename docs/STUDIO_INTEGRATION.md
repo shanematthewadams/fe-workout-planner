@@ -4,7 +4,7 @@ The AI Studio ZIP is an implementation reference. This repository now contains o
 
 ## Integrated behavior
 
-Builder has Surprise Me, Enter an Idea and Formal Builder. Formal fields cover Q/title, focus, gear, style, terrain and PAX count. Surprise randomizes style/theme and can roll from gear explicitly supplied by Q. All routes feed the existing free-only Gemini/OpenRouter service and the same personal editor/library.
+Builder has Surprise Me, Enter an Idea and Formal Builder. Formal fields cover Q/title, focus, gear, style, terrain and PAX count. Surprise Me rolls an editable template locally, using bodyweight or confirmed coupons. Enter an Idea and Formal Builder use the free-only Gemini/OpenRouter service, and all three paths use the same personal editor and workout library.
 
 New strict plans reserve 2 minutes for welcome/disclaimer, 8 for Warm-o-Rama, 29 for The Thang and 6 for Mary. Omit Mary to give The Thang 35 minutes. The model returns 43 minutes of physical sections because welcome/disclaimer occupies the other 2. COT is separate, after minute 45. Existing source workouts retain original timing; the field timer warns when a plan differs from the strict schedule. Legacy requests without strictSchedule retain the old contract.
 

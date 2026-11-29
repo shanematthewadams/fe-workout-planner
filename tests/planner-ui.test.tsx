@@ -221,13 +221,12 @@ it("aborts a stalled provider once without losing the current draft or retrying"
   }
 });
 
-it("Surprise Me preserves no-running and no-Mary conditions from the current idea", async () => {
-  const f = vi
-    .spyOn(globalThis, "fetch")
-    .mockResolvedValue(new Response("{}", { status: 503 }));
+it("Surprise Me builds and autosaves locally with the current restrictions", async () => {
+  const fetcher = vi.spyOn(globalThis, "fetch");
+  const onSave = vi.fn((workout: Workout) => workout);
   render(
     <Planner
-      onSave={(w) => w}
+      onSave={onSave}
       onPreview={() => {}}
       onEdit={() => {}}
       onReference={() => {}}
@@ -236,14 +235,27 @@ it("Surprise Me preserves no-running and no-Mary conditions from the current ide
   startPlanning();
   fireEvent.change(screen.getByLabelText("Describe your Q"), {
     target: {
-      value: "Coupons today. No running. No Mary. The track is closed.",
+      value:
+        "Gold Rush. Coupons today. No running. No Mary. The track is closed.",
     },
   });
   fireEvent.click(screen.getByRole("button", { name: "Surprise Me!" }));
-  await waitFor(() => expect(f).toHaveBeenCalledTimes(1));
-  const request = JSON.parse(String(f.mock.calls[0][1]?.body));
-  expect(request.running).toBe("None");
-  expect(request.mary).toBe(false);
-  expect(request.equipment).toBe("Coupon");
-  expect(request.site.overrides.track).toBe("unavailable");
+  expect(await screen.findByText(/Saved on this device/)).toBeVisible();
+  expect(fetcher).not.toHaveBeenCalled();
+  const workout = onSave.mock.calls[0][0];
+  expect(workout.running).toBe("None");
+  expect(workout.equipment).toEqual(["Coupon"]);
+  expect(workout.provenance.ao).toBe("Gold Rush");
+  expect(workout.schedule?.requiredFeatures).toEqual([]);
+  expect(workout.schedule?.siteSummary).toMatch(/track.*unavailable/i);
+  expect(workout.sections.map((section) => section.kind)).toEqual([
+    "warmup",
+    "thang",
+  ]);
+  expect(
+    workout.sections
+      .flatMap((section) => section.blocks)
+      .map((block) => block.minutes),
+  ).toEqual([8, 35]);
+  expect(screen.queryByRole("button", { name: "Try AI again" })).toBeNull();
 });

@@ -1,29 +1,20 @@
 import { saveWorkout, startPlanning } from "./navigation";
 import { test, expect } from "@playwright/test";
 
-test("Surprise Me keeps current restrictions through provider failure and saving", async ({
-  page,
-}) => {
-  await page.route("**/api/plan-workout", (route) =>
-    route.fulfill({
-      status: 503,
-      contentType: "application/json",
-      body: JSON.stringify({ error: "Synthetic provider unavailable" }),
-    }),
-  );
+test("Surprise Me builds and saves with no AI request", async ({ page }) => {
+  let providerCalls = 0;
+  await page.route("**/api/plan-workout", async (route) => {
+    providerCalls++;
+    await route.abort();
+  });
   await page.goto("/");
   await startPlanning(page);
   await page
     .getByLabel("Describe your Q", { exact: true })
     .fill("Coupons today. No running. No Mary. The track is closed.");
-  const pending = page.waitForRequest("**/api/plan-workout");
   await page.getByRole("button", { name: "Surprise Me!", exact: true }).click();
-  const request = (await pending).postDataJSON();
-  expect(request.running).toBe("None");
-  expect(request.mary).toBe(false);
-  expect(request.equipment).toBe("Coupon");
-  expect(request.site.overrides.track).toBe("unavailable");
   await saveWorkout(page);
+  expect(providerCalls).toBe(0);
   const saved = await page.evaluate(
     () => JSON.parse(localStorage.getItem("fe-planner:v1")!).workouts[0],
   );

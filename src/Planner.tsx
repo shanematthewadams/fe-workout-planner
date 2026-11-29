@@ -315,62 +315,73 @@ function PlannerSession({
         : document.getElementById("q-description");
     field?.focus();
   }
+  function showTemplate(input: PlannerRequest, surprise = false) {
+    const next = fallbackPlan(
+      input,
+      cachedSiteContext(input.ao, input.prompt, input.site),
+    );
+    if (surprise) next.model = "surprise-v1";
+    epoch.current++;
+    controller.current?.abort();
+    setBusy(false);
+    setResult(next);
+    setView("review");
+    setLastRequest(resolveRequest(input));
+    onDraft?.(next.workout);
+    setSaved(false);
+    setError("");
+    setRevision("");
+  }
   function surprise() {
-    const pick = <T,>(values: readonly T[]) =>
-      values[Math.floor(Math.random() * values.length)];
-    const chosen = pick(STYLES),
-      theme = pick([
-        "Digging for gold",
-        "Stronger together",
-        "Keep showing up",
-        "The long road home",
-      ]);
-    // Only gear explicitly confirmed by Q can enter a wildcard roll.
-    const resolvedPreferences = resolveRequest({
-      prompt: prompt.trim().length >= 3 ? prompt : "Surprise me",
-      equipment,
+    const description = ideaText.trim();
+    const chosenAO = ao || findAO("", ideaText)?.name || "";
+    const request = plannerRequestSchema.safeParse({
+      prompt:
+        description.length >= 3 ? description.slice(0, 1800) : "Surprise me",
+      equipment: mode === "formal" ? sessionEquipment : equipment,
       running,
       mary,
-    });
-    const availableGear =
-      mode === "formal"
-        ? gear
-        : resolvedPreferences.equipment === "Coupon"
-          ? ["Coupon"]
-          : resolvedPreferences.equipment === "None"
-            ? []
-            : /coupon|cindy/i.test(prompt)
-              ? ["Coupon"]
-              : [];
-    const chosenAO = ao || findAO("", prompt)?.name || "";
-    if (!ao) setAO(chosenAO);
-    const chosenTime = startTime || "05:30";
-    if (!startTime) setStartTime(chosenTime);
-    const chosenGear = availableGear.length ? [pick(availableGear)] : [];
-    const request = {
-      prompt: `Surprise me with ${chosen}. Theme: ${theme}. Use ${chosenGear.join(", ") || "bodyweight"} on confirmed open flat ground.`,
+      planning: refinePlanning(planning, ideaText),
       ao: chosenAO,
-      startTime: chosenTime,
-      site: retainQContext(chosenAO, prompt, site),
-      minutes: 45,
-      equipment: chosenGear.includes("Coupon")
-        ? ("Coupon" as const)
-        : chosenGear.length
-          ? ("From prompt" as const)
-          : ("None" as const),
-      running: resolvedPreferences.running,
-      mary: resolvedPreferences.mary,
-      provider,
+      startTime: startTime || "05:30",
+      site: retainQContext(chosenAO, ideaText, site),
       strictSchedule: true,
-      planning,
-      builder: {
-        ...formal,
-        style: chosen,
-        gear: chosenGear as NonNullable<PlannerRequest["builder"]>["gear"],
+    });
+    if (!request.success) {
+      setError("Check your start time and workout details.");
+      return;
+    }
+    const preferences = resolveRequest(request.data);
+    const details = preferences.planning ?? planning;
+    const wet = details.weather.some((w) => w === "Rain" || w === "Snow / ice");
+    const partnerRoll =
+      details.pax !== 1 &&
+      !wet &&
+      details.focus === "Full body" &&
+      details.grouping === "Partners";
+    const chosen = partnerRoll
+      ? "Dora 1-2-3"
+      : wet || details.pax === 1 || Math.random() < 0.5
+        ? "The Grinder"
+        : "Tabata";
+    setAO(chosenAO);
+    setStartTime(preferences.startTime);
+    setSite(preferences.site ?? site);
+    setConditions(details);
+    setFocus(details.focus);
+    setPax(details.pax);
+    setMary(preferences.mary);
+    showTemplate(
+      {
+        ...preferences,
+        builder: {
+          ...formal,
+          style: chosen,
+          gear: preferences.equipment === "Coupon" ? ["Coupon"] : [],
+        },
       },
-    };
-    setPrompt(request.prompt);
-    void ask(false, request);
+      true,
+    );
   }
   const controller = useRef<AbortController | null>(null),
     epoch = useRef(0),
@@ -815,7 +826,7 @@ function PlannerSession({
                     disabled={busy}
                     onClick={surprise}
                     aria-label="Surprise Me!"
-                    title="Surprise Me! Roll a workout idea"
+                    title="Roll an instant workout template"
                   >
                     <span className="surprise-icon" aria-hidden="true">
                       <Dices size={30} strokeWidth={1.8} />
@@ -983,23 +994,7 @@ function PlannerSession({
                         setError("Choose a start time and check your details.");
                         return;
                       }
-                      epoch.current++;
-                      controller.current?.abort();
-                      setBusy(false);
-                      const next = fallbackPlan(
-                        request.data,
-                        cachedSiteContext(
-                          request.data.ao,
-                          request.data.prompt,
-                          request.data.site,
-                        ),
-                      );
-                      setResult(next);
-                      setView("review");
-                      setLastRequest(resolveRequest(request.data));
-                      onDraft?.(next.workout);
-                      setSaved(false);
-                      setError("");
+                      showTemplate(request.data);
                     }}
                   >
                     Use offline template
@@ -1158,35 +1153,42 @@ function PlannerSession({
           Return to current draft
         </button>
       )}
-      {view === "review" && result?.provider === "Template" && (
-        <aside className="generation-recovery" aria-label="Generation recovery">
-          <details>
-            <summary>Your original idea</summary>
-            <p className="import-directions">{lastRequest?.prompt || prompt}</p>
-          </details>
-          <p>
-            This template is ready to edit without AI. Your idea is still here
-            if you want another attempt.
-          </p>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              if (
-                window.confirm(
-                  "Try AI again? This replaces the open template and its edits if it succeeds. Saved workouts stay in My Workouts.",
-                )
-              )
-                void ask(false, lastRequest ?? undefined);
-            }}
+      {view === "review" &&
+        result?.provider === "Template" &&
+        result.model !== "surprise-v1" && (
+          <aside
+            className="generation-recovery"
+            aria-label="Generation recovery"
           >
-            Try AI again
-          </button>
-          <button type="button" onClick={() => resultRef.current?.focus()}>
-            Use this offline template
-          </button>
-        </aside>
-      )}
+            <details>
+              <summary>Your original idea</summary>
+              <p className="import-directions">
+                {lastRequest?.prompt || prompt}
+              </p>
+            </details>
+            <p>
+              This template is ready to edit without AI. Your idea is still here
+              if you want another attempt.
+            </p>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    "Try AI again? This replaces the open template and its edits if it succeeds. Saved workouts stay in My Workouts.",
+                  )
+                )
+                  void ask(false, lastRequest ?? undefined);
+              }}
+            >
+              Try AI again
+            </button>
+            <button type="button" onClick={() => resultRef.current?.focus()}>
+              Use this offline template
+            </button>
+          </aside>
+        )}
       {view === "review" && result && (
         <PlannerDraft
           result={result}

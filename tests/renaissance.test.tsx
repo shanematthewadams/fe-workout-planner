@@ -114,31 +114,22 @@ it("rejects corrupt local terrain and keeps the explicit regional Site Q roster 
   ).toBe(false);
   expect(aoProfiles.every((a) => !Object.hasOwn(a, "siteQ"))).toBe(true);
 });
-it("surprise without an AO sends a neutral location with no fabricated facility or gear", async () => {
-  const fetcher = vi
-    .spyOn(globalThis, "fetch")
-    .mockImplementation(
-      async (_url, init) =>
-        new Response(
-          JSON.stringify(
-            fallbackPlan(
-              plannerRequestSchema.parse(JSON.parse(String(init?.body))),
-            ),
-          ),
-        ),
-    );
-  render(<Planner {...props} />);
+it("surprise without an AO keeps gear and facilities unknown without a provider call", async () => {
+  const fetcher = vi.spyOn(globalThis, "fetch");
+  const onSave = vi.fn(props.onSave);
+  render(<Planner {...props} onSave={onSave} />);
   startPlanning();
   fireEvent.change(screen.getByLabelText("Describe your Q"), {
     target: { value: "No coupons. The track is closed." },
   });
   fireEvent.click(screen.getByRole("button", { name: "Surprise Me!" }));
   await screen.findByLabelText("Generated workout draft");
-  const sent = JSON.parse(String(fetcher.mock.calls[0][1]?.body));
-  expect(sent.site.overrides.track).toBe("unavailable");
-  expect(sent.ao).toBe("");
-  expect(sent.builder.gear).toEqual([]);
-  expect(screen.getByLabelText("Q location")).toHaveValue("");
+  expect(fetcher).not.toHaveBeenCalled();
+  const workout = onSave.mock.calls[0][0];
+  expect(workout.provenance.ao).toBeUndefined();
+  expect(workout.equipment).toEqual([]);
+  expect(workout.schedule?.requiredFeatures).toEqual([]);
+  expect(workout.schedule?.siteSummary).toMatch(/track.*unavailable/i);
   expect(GEAR).not.toContain("Bleachers / stairs");
   expect(GEAR).not.toContain("Pull-up bar");
 });

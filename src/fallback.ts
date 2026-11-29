@@ -187,7 +187,7 @@ export function fallbackPlan(
   } else if (style === "Tabata") {
     format = "Custom";
     instructions =
-      "Use 20 seconds work / 10 seconds rest for eight intervals (4 minutes). Rotate through the four exercises, one per interval. Rest 1 minute after each 4-minute set. Repeat; reserve the final minute for recovery. Stop exactly at the section cap, even mid-set.";
+      "Use 20 seconds work / 10 seconds rest for eight intervals (4 minutes). Cycle through the listed exercises, one per interval, in order. Rest 1 minute after each 4-minute set. Repeat; reserve the final minute for recovery. Stop exactly at the section cap, even mid-set.";
     exercises = exercises.map((e) => ({
       ...e,
       amount: "20",
