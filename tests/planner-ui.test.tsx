@@ -259,3 +259,91 @@ it("Surprise Me builds and autosaves locally with the current restrictions", asy
   ).toEqual([8, 35]);
   expect(screen.queryByRole("button", { name: "Try AI again" })).toBeNull();
 });
+
+it("uses a local draft after 12 seconds for a first workout at an unconfirmed seasonal venue", async () => {
+  sessionStorage.setItem(
+    "fe-planner:assistant:v1",
+    JSON.stringify({
+      preferences: {
+        ao: "South Park",
+        site: {
+          venueId: "brougham-elementary",
+          notes: "",
+          overrides: { track: "unavailable" },
+        },
+      },
+    }),
+  );
+  const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(
+    (_url, options) =>
+      new Promise((_resolve, reject) => {
+        options?.signal?.addEventListener(
+          "abort",
+          () => reject(new DOMException("Aborted", "AbortError")),
+          { once: true },
+        );
+      }),
+  );
+  const onSave = vi.fn((workout: Workout) => workout);
+  render(
+    <Planner
+      onSave={onSave}
+      onPreview={() => {}}
+      onEdit={() => {}}
+      onReference={() => {}}
+    />,
+  );
+  startPlanning();
+  fireEvent.change(screen.getByLabelText("Describe your Q"), {
+    target: { value: "Bodyweight and no running." },
+  });
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(screen.getByRole("button", { name: "Build my workout" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(11999);
+    });
+    expect(onSave).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher.mock.calls[0][1]?.signal?.aborted).toBe(true);
+    expect(screen.getByText(/This draft uses a template/)).toBeVisible();
+    const workout = onSave.mock.calls[0][0];
+    expect(workout.running).toBe("None");
+    expect(workout.schedule?.requiredFeatures).toEqual([]);
+    expect(workout.schedule?.siteSummary).toMatch(/track.*unavailable/i);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each([
+  ["The Grinder", "Stations", 45],
+  ["Tabata", "Custom", 20],
+])("builds the selected %s in code with the option to include running", (style, format, seconds) => {
+  const fetcher = vi.spyOn(globalThis, "fetch");
+  const onSave = vi.fn((workout: Workout) => workout);
+  render(
+    <Planner
+      onSave={onSave}
+      onPreview={() => {}}
+      onEdit={() => {}}
+      onReference={() => {}}
+    />,
+  );
+  startPlanning();
+  fireEvent.click(screen.getByRole("button", { name: "Formal Builder" }));
+  fireEvent.change(screen.getByLabelText("F3 style"), { target: { value: style } });
+  fireEvent.click(screen.getByRole("button", { name: "Build my workout" }));
+  const workout = onSave.mock.calls[0][0];
+  const blocks = workout.sections.find((section) => section.kind === "thang")!.blocks;
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(workout.format).toBe(format);
+  expect(workout.running).toBe("Light");
+  expect(blocks.map((block) => block.minutes)).toEqual([25, 4]);
+  expect(blocks[0].exercises.map((exercise) => exercise.amount)).toEqual(
+    Array(4).fill(String(seconds)),
+  );
+});

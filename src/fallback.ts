@@ -27,6 +27,7 @@ export const GEAR = [
 export function fallbackPlan(
   raw: PlannerRequest,
   preparedSite?: ReturnType<typeof siteContext>,
+  formalBuild = false,
 ): PlannerResponse {
   const input = resolveRequest(raw),
     builder = input.builder;
@@ -40,18 +41,20 @@ export function fallbackPlan(
     STYLES.find((s) => input.prompt.toLowerCase().includes(s.toLowerCase())) ??
     (/\bdora\b/i.test(input.prompt) ? "Dora 1-2-3" : "The Grinder");
   if (
-    wet ||
-    details.pax === 1 ||
-    (details.grouping === "Individual" && style === "Dora 1-2-3")
+    (!formalBuild && (wet || details.pax === 1)) ||
+    (style === "Dora 1-2-3" &&
+      (wet || details.pax === 1 || details.grouping === "Individual"))
   )
     style = "The Grinder";
   else if (details.grouping === "Partners" && !builder) style = "Dora 1-2-3";
   let running =
-    input.running === "From prompt"
-      ? wet || /\b(no|without|skip) running\b/i.test(input.prompt)
-        ? "None"
-        : "Light"
-      : input.running;
+    formalBuild && wet
+      ? "None"
+      : input.running === "From prompt"
+        ? wet || /\b(no|without|skip) running\b/i.test(input.prompt)
+          ? "None"
+          : "Light"
+        : input.running;
   const gear =
     input.equipment === "None"
       ? []
@@ -122,12 +125,12 @@ export function fallbackPlan(
       ex(
         "Reverse lunges",
         "10 each side",
-        "Step back and return with control, using a comfortable range. Do ten on each side; stay in place.",
+        "Step back and return with control, using a comfortable range. Alternate sides and stay in place.",
       ),
       ex(
         "Squat hold",
         "20",
-        "Hold a comfortable squat for up to 20 seconds, then rest.",
+        "Hold a comfortable squat, then stand and recover as needed.",
         "seconds",
         "time",
       ),
@@ -138,7 +141,7 @@ export function fallbackPlan(
       ex(
         "Standing oblique knee drives",
         "10 each side",
-        "Stand tall, lift one knee toward the same-side elbow through a comfortable range. Do ten each side; no jumping.",
+        "Stand tall, lift one knee toward the same-side elbow through a comfortable range. Alternate sides without jumping.",
       ),
       ex(
         "Standing balance brace",
@@ -156,7 +159,7 @@ export function fallbackPlan(
       { ...lower, amount: "200 team total" },
       { ...core, amount: "300 team total" },
     ];
-    instructions = `Pair up; use a group of three for an odd PAX count. Partner A works; ${travel} Swap on return, continuing the shared count. Finish one exercise before the next. Stop at the time cap; reduce team totals if needed.`;
+    instructions = `Pair up; use a group of three for an odd PAX count. Partner A works; ${travel} Swap after 45 seconds, continuing the shared count. In a trio, rotate the exercise, recovery and counting roles at every swap so each person takes a turn. Finish one exercise before the next. Stop at the time cap; reduce team totals if needed.`;
   } else if (style === "The 11s") {
     format = "11s";
     exercises = [
@@ -220,7 +223,13 @@ export function fallbackPlan(
       ? 29
       : 35
     : input.minutes - 5 - (input.mary ? 5 : 0);
-  instructions += ` ${details.groupingInstructions} ${wet ? "Use controlled standing work on checked footing and keep transitions short." : ""} ${details.light === "Dark" || details.light === "Dawn / dusk" ? "Stay together in a compact, Q-checked working area." : ""} All listed station counts are per person unless explicitly marked as a team total.`;
+  const runningMinutes =
+    formalBuild && style !== "Dora 1-2-3" && running !== "None"
+      ? running === "Moderate"
+        ? 8
+        : 4
+      : 0;
+  instructions += ` ${style === "Dora 1-2-3" ? "" : details.groupingInstructions} ${wet ? "Use controlled standing work on checked footing and keep transitions short." : ""} ${details.light === "Dark" || details.light === "Dawn / dusk" ? "Stay together in a compact, Q-checked working area." : ""} All listed station counts are per person unless explicitly marked as a team total.`;
   const plan: Plan = {
     title: builder?.title || `${style} · draft`,
     summary:
@@ -267,7 +276,38 @@ export function fallbackPlan(
         kind: "thang",
         title: "The Thang",
         blocks: [
-          { title: style, minutes: mainMinutes, instructions, exercises },
+          {
+            title: style,
+            minutes: mainMinutes - runningMinutes,
+            instructions,
+            exercises,
+          },
+          ...(runningMinutes
+            ? [
+                {
+                  title: "Run and regroup",
+                  minutes: runningMinutes,
+                  instructions:
+                    "Use Q-confirmed open space. Alternate 30 seconds of easy jogging with 30 seconds of walking. Jog out for 15 seconds and back for 15 seconds. Stay together and offer a walking option.",
+                  exercises: [
+                    ex(
+                      "Easy jog",
+                      "30",
+                      "Jog out for 15 seconds and back for 15 seconds.",
+                      "seconds",
+                      "time",
+                    ),
+                    ex(
+                      "Recovery walk",
+                      "30",
+                      "Walk near the start and regroup before the next interval.",
+                      "seconds",
+                      "time",
+                    ),
+                  ],
+                },
+              ]
+            : []),
         ],
       },
       ...(input.mary

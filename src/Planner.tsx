@@ -280,6 +280,24 @@ function PlannerSession({
       ? "Light"
       : quickPreferences.running;
   const planning = { ...conditions, focus, pax };
+  const wetWeather = conditions.weather.some(
+    (weather) => weather === "Rain" || weather === "Snow / ice",
+  );
+  const canBuildFormalLocally =
+    mode === "formal" &&
+    !ideaText.trim() &&
+    conditions.activity === "Bootcamp" &&
+    gear.every((item) => item === "Coupon") &&
+    ["Full body", "Upper body", "Lower body", "Core", "HIIT"].includes(focus) &&
+    !(gear.includes("Coupon") &&
+      (focus === "Core" || (wetWeather && focus === "Upper body"))) &&
+    (style === "The Grinder" ||
+      style === "Tabata" ||
+      (style === "Dora 1-2-3" &&
+        !wetWeather &&
+        pax !== 1 &&
+        focus === "Full body" &&
+        ["Let the plan decide", "Partners"].includes(conditions.grouping)));
   const selectedConcept = CONCEPTS.find((concept) => concept.prompt === prompt);
   const formal = {
     title,
@@ -315,12 +333,17 @@ function PlannerSession({
         : document.getElementById("q-description");
     field?.focus();
   }
-  function showTemplate(input: PlannerRequest, surprise = false) {
+  function showTemplate(
+    input: PlannerRequest,
+    options: { source?: "surprise" | "formal"; reason?: string } = {},
+  ) {
     const next = fallbackPlan(
       input,
       cachedSiteContext(input.ao, input.prompt, input.site),
+      options.source === "formal",
     );
-    if (surprise) next.model = "surprise-v1";
+    if (options.source) next.model = `${options.source}-v1`;
+    if (options.reason) next.fallbackReason = options.reason;
     epoch.current++;
     controller.current?.abort();
     setBusy(false);
@@ -380,7 +403,7 @@ function PlannerSession({
           gear: preferences.equipment === "Coupon" ? ["Coupon"] : [],
         },
       },
-      true,
+      { source: "surprise" },
     );
   }
   const controller = useRef<AbortController | null>(null),
@@ -524,15 +547,33 @@ function PlannerSession({
         request.data.running = changes.running;
     }
     const resolved = resolveRequest(request.data);
+    if (!refine && !override && canBuildFormalLocally) {
+      showTemplate(resolved, { source: "formal" });
+      return;
+    }
     const sequence = ++epoch.current;
     controller.current?.abort();
     const abort = new AbortController();
     controller.current = abort;
+    const earlyTemplate =
+      !refine &&
+      !result &&
+      !!resolved.site?.venueId &&
+      resolved.planning?.activity === "Bootcamp" &&
+      cachedSiteContext(resolved.ao, resolved.prompt, resolved.site).available
+        .length === 0;
     let timedOut = false;
     const timeout = setTimeout(() => {
+      if (sequence !== epoch.current) return;
+      if (earlyTemplate) {
+        showTemplate(resolved, {
+          reason: "AI took too long. This draft uses a template for a venue without confirmed amenities.",
+        });
+        return;
+      }
       timedOut = true;
       abort.abort();
-    }, 55000);
+    }, earlyTemplate ? 12000 : 55000);
     setBusy(true);
     setError("");
     try {
@@ -955,8 +996,17 @@ function PlannerSession({
                     ? "Working on your Q…"
                     : result
                       ? "Make a new draft"
-                      : "Build my workout"}
+                      : mode === "formal" && !canBuildFormalLocally
+                        ? "Build with AI"
+                        : "Build my workout"}
                 </button>
+                {mode === "formal" && (
+                  <p>
+                    {canBuildFormalLocally
+                      ? "Builds instantly from your selections."
+                      : "This setup uses AI. You can also start with an offline template."}
+                  </p>
+                )}
                 {
                   <button
                     type="button"
@@ -1155,7 +1205,8 @@ function PlannerSession({
       )}
       {view === "review" &&
         result?.provider === "Template" &&
-        result.model !== "surprise-v1" && (
+        result.model !== "surprise-v1" &&
+        result.model !== "formal-v1" && (
           <aside
             className="generation-recovery"
             aria-label="Generation recovery"
