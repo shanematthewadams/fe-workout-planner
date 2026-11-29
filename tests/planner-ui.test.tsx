@@ -268,7 +268,7 @@ it("uses a local draft after 12 seconds for a first workout at an unconfirmed se
         ao: "South Park",
         site: {
           venueId: "brougham-elementary",
-          notes: "",
+          notes: "No venue amenities are confirmed.",
           overrides: { track: "unavailable" },
         },
       },

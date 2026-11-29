@@ -89,6 +89,11 @@ export function siteContext(
     if (value) features[feature as Feature] = value.state;
   applyAmenities(site?.amenities);
   const notes = site?.notes ?? "";
+  if (/\bno (?:venue )?(?:amenities|facilities) (?:are|were) confirmed\b/i.test(notes)) {
+    for (const feature of Object.keys(FEATURES) as Feature[]) {
+      if (features[feature] === "available") features[feature] = "unknown";
+    }
+  }
   const terms: Record<Feature, string> = {
     track: "track",
     stairs: "(?:stairs|steps)",
