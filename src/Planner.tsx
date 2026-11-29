@@ -791,6 +791,7 @@ function PlannerSession({
                     <label>
                       F3 style
                       <select
+                        aria-label="F3 style"
                         value={style}
                         onChange={(e) =>
                           setStyle(e.target.value as typeof style)
