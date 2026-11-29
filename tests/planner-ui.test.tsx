@@ -313,7 +313,8 @@ it("uses a local draft after 12 seconds for a first workout at an unconfirmed se
     const workout = onSave.mock.calls[0][0];
     expect(workout.running).toBe("None");
     expect(workout.schedule?.requiredFeatures).toEqual([]);
-    expect(workout.schedule?.siteSummary).toMatch(/track.*unavailable/i);
+    expect(workout.schedule?.siteSummary).toContain("Unavailable: Track");
+    expect(workout.schedule?.siteSummary).toContain("Available: no fixed features confirmed");
   } finally {
     vi.useRealTimers();
   }
