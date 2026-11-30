@@ -114,6 +114,32 @@ describe("F3 Nation read-only adapter (contract fixtures, not live narratives)",
       endDate: "2026-10-02",
       fetcher,
     });
+  it("uses an AO filter and refuses mismatched list rows before requesting details", async () => {
+    const selected = { ...event(1), orgId: 2 };
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/event-instance")) {
+        expect(url.searchParams.get("aoOrgId")).toBe("2");
+        return Response.json({
+          eventInstances: [selected, { ...event(2), orgId: 3 }],
+          totalCount: 2,
+        });
+      }
+      return Response.json(selected);
+    });
+    await expect(
+      fetchNation({
+        token: "fixture-token",
+        regionId: 1,
+        aoId: 2,
+        startDate: "2026-10-01",
+        endDate: "2026-10-02",
+        fetcher,
+      }),
+    ).rejects.toThrow("Unexpected AO in event list");
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(String(fetcher.mock.calls[1][0])).toMatch(/\/id\/1$/);
+  });
   it("uses documented 100-row pages and detail routes; excludes private/inactive and metadata-only records", async () => {
     const calls: string[] = [];
     const f = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {

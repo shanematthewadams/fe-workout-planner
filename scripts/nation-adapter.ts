@@ -5,6 +5,7 @@ const instance = z.object({
   isPrivate: z.boolean(),
   isActive: z.boolean(),
   startDate: z.string().nullish(),
+  orgId: z.number().int().positive().nullish(),
 });
 const pageSchema = z.object({
   eventInstances: z.array(instance),
@@ -25,18 +26,22 @@ export type NationDetail = z.infer<typeof detailSchema>;
 export async function fetchNation({
   token,
   regionId,
+  aoId,
   startDate,
   endDate,
   fetcher = fetch,
 }: {
   token: string;
   regionId: number;
+  aoId?: number;
   startDate: string;
   endDate: string;
   fetcher?: typeof fetch;
 }): Promise<NationDetail[]> {
   if (!token || !Number.isSafeInteger(regionId) || regionId <= 0)
     throw Error("Configure F3_NATION_TOKEN and F3_REGION_ID server-side.");
+  if (aoId !== undefined && (!Number.isSafeInteger(aoId) || aoId <= 0))
+    throw Error("Choose a valid Nation AO ID.");
   if (
     ![startDate, endDate].every((v) => /^\d{4}-\d{2}-\d{2}$/.test(v)) ||
     startDate > endDate
@@ -70,6 +75,7 @@ export async function fetchNation({
       startDate,
       startDateTo: endDate,
     });
+    if (aoId !== undefined) params.set("aoOrgId", String(aoId));
     const page = pageSchema.parse(await get(`event-instance?${params}`));
     if (expectedTotal !== undefined && expectedTotal !== page.totalCount)
       throw Error("Source changed during pagination; retry the window.");
@@ -81,11 +87,17 @@ export async function fetchNation({
       if (seen.has(event.id)) continue;
       seen.add(event.id);
       added++;
+      if (aoId !== undefined && event.orgId != null && event.orgId !== aoId)
+        throw Error("Unexpected AO in event list.");
       if (event.isPrivate || !event.isActive) continue;
       const response = await get(`event-instance/id/${event.id}`);
       // Current byId handler returns an instance object (inspect live before enabling).
       const detail = detailSchema.parse(response);
-      if (detail.id !== event.id || detail.org?.parentId !== regionId)
+      if (
+        detail.id !== event.id ||
+        detail.org?.parentId !== regionId ||
+        (aoId !== undefined && detail.org.id !== aoId)
+      )
         throw Error("Unexpected event/region in detail response.");
       if (!detail.isPrivate && detail.isActive && detail.backblast?.trim())
         records.push(detail);

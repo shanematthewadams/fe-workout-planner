@@ -1,32 +1,58 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { fetchNation } from "./nation-adapter.ts";
 import { extractSections, sourceSchema } from "./catalog-import.ts";
-const approved = JSON.parse(
-  await (
-    await import("node:fs/promises")
-  ).readFile(
-    new URL("../data/source-permissions.json", import.meta.url),
-    "utf8",
-  ),
-);
+async function readData(name: string) {
+  return JSON.parse(
+    await readFile(new URL(`../data/${name}.json`, import.meta.url), "utf8"),
+  );
+}
+
 async function main() {
+  const bootcampOnly = process.argv.includes("--bootcamp-only");
   if (
     process.env.NETLIFY !== "true" ||
     process.env.CONTEXT !== "branch-deploy" ||
-    process.env.BRANCH !== "develop"
+    process.env.BRANCH !== (bootcampOnly ? "studio/ux-streamline" : "develop")
   )
     return;
+  const approved = await readData("source-permissions");
   if (approved.feBackblasts?.approved !== true)
     throw Error("Approval not recorded");
-  const end = new Date().toISOString().slice(0, 10),
-    start = new Date(Date.now() - 120 * 86400000).toISOString().slice(0, 10);
-  const rows = await fetchNation({
-    token: process.env.F3_NATION_TOKEN ?? "",
+
+  const endDate = new Date().toISOString().slice(0, 10);
+  const options = {
+    token: process.env.F3_NATION_TOKEN?.trim() ?? "",
     regionId: Number(process.env.F3_REGION_ID),
-    startDate: start,
-    endDate: end,
-  });
+    startDate: new Date(Date.now() - (bootcampOnly ? 47 : 120) * 86400000)
+      .toISOString()
+      .slice(0, 10),
+    endDate,
+  };
+  let rows: Awaited<ReturnType<typeof fetchNation>> = [];
+  if (bootcampOnly) {
+    const [directory, schedule] = await Promise.all([
+      readData("ao-nation"),
+      readData("ao-official"),
+    ]);
+    if (options.regionId !== directory.regionId)
+      throw Error("The configured Nation region does not match The FE.");
+    const bootcamps = new Set(
+      (schedule as { id: string; sessions: { format: string }[] }[])
+        .filter(
+          (ao) =>
+            ao.sessions.length &&
+            ao.sessions.every((session) => session.format === "Bootcamp"),
+        )
+        .map((ao) => ao.id),
+    );
+    const aos = (
+      directory.aos as { localId: string; nationOrgId: number }[]
+    ).filter((ao) => bootcamps.has(ao.localId));
+    if (!aos.length) throw Error("No FE bootcamp AOs matched the directory.");
+    for (const ao of aos)
+      rows.push(...(await fetchNation({ ...options, aoId: ao.nationOrgId })));
+  } else rows = await fetchNation(options);
   const candidates = [];
   let rejected = 0;
   const content = new Set();
@@ -84,6 +110,7 @@ async function main() {
       JSON.stringify({
         candidates: candidates.length,
         excluded: rejected,
+        scope: bootcampOnly ? "FE bootcamp AOs" : "FE",
         published: 0,
       }),
   );
