@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fetchNation } from "./nation-adapter.ts";
 import {
   extractSections,
@@ -125,6 +126,36 @@ async function writeBootcampShortlist(target: string, candidates: Source[]) {
   );
 }
 
+const fetchBootcamp: typeof fetch = async (input, init) => {
+  await sleep(500);
+  for (let attempt = 0; ; attempt++) {
+    const response = await fetch(input, {
+      ...init,
+      signal: AbortSignal.timeout(15000),
+    });
+    if (response.status !== 429 || attempt === 2) return response;
+
+    const retryAfter = response.headers.get("retry-after")?.trim();
+    const advisedDelay = retryAfter
+      ? /^\d+$/.test(retryAfter)
+        ? Number(retryAfter) * 1000
+        : Date.parse(retryAfter) - Date.now()
+      : NaN;
+    const delay = Math.max(
+      1000,
+      Number.isFinite(advisedDelay) ? advisedDelay : 15000 * (attempt + 1),
+    );
+    if (delay > 60000) return response;
+    await response.body?.cancel();
+    console.log(
+      "FE_PRIVATE_REVIEW_RATE_LIMIT retrying after " +
+        Math.ceil(delay / 1000) +
+        " seconds",
+    );
+    await sleep(delay);
+  }
+};
+
 async function main() {
   const bootcampOnly = process.argv.includes("--bootcamp-only");
   if (
@@ -168,7 +199,13 @@ async function main() {
     ).filter((ao) => bootcamps.has(ao.localId));
     if (!aos.length) throw Error("No FE bootcamp AOs matched the directory.");
     for (const ao of aos)
-      rows.push(...(await fetchNation({ ...options, aoId: ao.nationOrgId })));
+      rows.push(
+        ...(await fetchNation({
+          ...options,
+          aoId: ao.nationOrgId,
+          fetcher: fetchBootcamp,
+        })),
+      );
   } else rows = await fetchNation(options);
   const candidates = [];
   let rejected = 0;
