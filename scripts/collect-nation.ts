@@ -1,11 +1,10 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
+import { resolve } from "node:path";
 import { fetchNation } from "./nation-adapter.ts";
 import { extractSections, sourceSchema } from "./catalog-import.ts";
 async function readData(name: string) {
-  return JSON.parse(
-    await readFile(new URL(`../data/${name}.json`, import.meta.url), "utf8"),
-  );
+  return JSON.parse(await readFile(resolve("data", `${name}.json`), "utf8"));
 }
 
 async function main() {
@@ -95,13 +94,10 @@ async function main() {
     });
     candidates.push(source);
   }
-  const target = new URL(
-    "../.netlify/blobs/deploy/fe-review/",
-    import.meta.url,
-  );
+  const target = resolve(".netlify/blobs/deploy/fe-review");
   await mkdir(target, { recursive: true });
   await writeFile(
-    new URL("candidates.json", target),
+    resolve(target, "candidates.json"),
     JSON.stringify(candidates, null, 2),
     { mode: 0o600 },
   );
@@ -115,7 +111,12 @@ async function main() {
       }),
   );
 }
-main().catch(() => {
+main().catch((error: unknown) => {
+  const httpStatus =
+    error instanceof Error
+      ? /^F3 Nation read failed \((\d{3})\)/.exec(error.message)?.[1]
+      : undefined;
+  if (httpStatus) console.error("FE_PRIVATE_REVIEW_HTTP_STATUS " + httpStatus);
   console.error(
     "FE_PRIVATE_REVIEW_EXPORT unavailable; existing published catalog unchanged.",
   );

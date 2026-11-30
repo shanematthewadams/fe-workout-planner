@@ -15,15 +15,31 @@ const targetedExport =
   }).includes("[collect fe backblasts]");
 
 if (targetedExport || (branchBuild && process.env.BRANCH === "develop")) {
-  const child = spawnSync(
+  // Use the app's module resolution for the shared workout schema.
+  const bundle = spawnSync(
     process.execPath,
     [
-      "--experimental-strip-types",
+      "node_modules/vite/bin/vite.js",
+      "build",
+      "--ssr",
       "scripts/collect-nation.ts",
-      ...(targetedExport ? ["--bootcamp-only"] : []),
+      "--outDir",
+      ".imports/collector",
+      "--emptyOutDir",
     ],
     { stdio: "inherit" },
   );
+  const child =
+    bundle.status === 0
+      ? spawnSync(
+          process.execPath,
+          [
+            ".imports/collector/collect-nation.js",
+            ...(targetedExport ? ["--bootcamp-only"] : []),
+          ],
+          { stdio: "inherit" },
+        )
+      : bundle;
   if (child.status !== 0)
     console.log(
       "FE_PRIVATE_REVIEW_EXPORT not refreshed; no published records changed.",
