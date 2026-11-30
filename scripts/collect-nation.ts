@@ -23,7 +23,7 @@ async function main() {
   const options = {
     token: process.env.F3_NATION_TOKEN?.trim() ?? "",
     regionId: Number(process.env.F3_REGION_ID),
-    startDate: new Date(Date.now() - (bootcampOnly ? 47 : 120) * 86400000)
+    startDate: new Date(Date.now() - (bootcampOnly ? 180 : 120) * 86400000)
       .toISOString()
       .slice(0, 10),
     endDate,
