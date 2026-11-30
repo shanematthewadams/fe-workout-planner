@@ -2,9 +2,123 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { fetchNation } from "./nation-adapter.ts";
-import { extractSections, sourceSchema } from "./catalog-import.ts";
+import {
+  extractSections,
+  sourceSchema,
+  type RecordEntry,
+  type Source,
+} from "./catalog-import.ts";
 async function readData(name: string) {
   return JSON.parse(await readFile(resolve("data", `${name}.json`), "utf8"));
+}
+
+const patternRules = {
+  ladder:
+    /\b(?:ladder|pyramid|ascending|descending|11s|elevens)\b|\b5\s*[-,]\s*10\s*[-,]\s*15\b/i,
+  sharedWork: /\b(?:dora|partner|partners|team totals?|teams of|tag team)\b/i,
+  timedWork:
+    /\b(?:tabata|emom|amrap|timer|intervals?)\b|\b\d+\s*(?:seconds?|minutes?|secs?)\s+(?:on|off|work|rest)\b/i,
+  stations: /\b(?:stations?|corners?|cones?|rotate|rotation)\b/i,
+  games: /\b(?:cards?|decks?|dice|poker|bingo|music|songs?|playlist)\b/i,
+  coupons: /\b(?:coupons?|cinder blocks?|blockees?|rifle carr\w*)\b/i,
+  fixedSpace:
+    /\b(?:stairs|bleachers|track|hill|parking (?:spot|space|line)s?|curbs?|playground)\b/i,
+  core: /\b(?:core|lbcs?|flutter kicks?|planks?|big boys?)\b/i,
+};
+
+function workoutText(source: Source, mainOnly = false) {
+  return source.sections
+    .filter((part) => !mainOnly || part.kind === "thang")
+    .map((part) => part.text)
+    .join("\n");
+}
+
+async function writeBootcampShortlist(target: string, candidates: Source[]) {
+  const reviewed = (await readData("regional-review")) as RecordEntry[];
+  const reviewedIds = new Set(reviewed.map((entry) => entry.sourceId));
+  const normalized = (content: string) =>
+    content
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  const reviewedContent = new Set(
+    reviewed.map((entry) => normalized(workoutText(entry.source, true))),
+  );
+  const eligible = candidates.flatMap((source) => {
+    const main = workoutText(source, true);
+    const titleAndMain = (source.title + "\n" + main)
+      .replace(
+        /\b(?:no|without|skip)\s+(?:any\s+)?(?:runs?|running|jogs?|sprints?)\b/gi,
+        "",
+      )
+      .replace(
+        /\b(?:running total|run the (?:clock|timer)|run through)\b/gi,
+        "",
+      );
+    if (
+      reviewedIds.has(source.sourceId) ||
+      reviewedContent.has(normalized(main)) ||
+      !/\d/.test(main) ||
+      main.length < 100 ||
+      /\b(?:run|runs|running|ran|jog\w*|sprint\w*|miles?|shuttles?|laps?)\b/i.test(
+        titleAndMain,
+      )
+    )
+      return [];
+    return [
+      {
+        source,
+        patterns: Object.entries(patternRules)
+          .filter(([, pattern]) => pattern.test(main))
+          .map(([name]) => name),
+        moseyMentioned: /\bmosey\w*\b/i.test(main),
+      },
+    ];
+  });
+  eligible.sort(
+    (a, b) =>
+      Number(a.moseyMentioned) - Number(b.moseyMentioned) ||
+      (b.source.eventDate ?? "").localeCompare(a.source.eventDate ?? ""),
+  );
+  const byAO = new Map<string, typeof eligible>();
+  for (const item of eligible) {
+    const ao = item.source.ao ?? "";
+    const group = byAO.get(ao) ?? [];
+    group.push(item);
+    byAO.set(ao, group);
+  }
+  const selected: typeof eligible = [];
+  for (
+    let index = 0;
+    selected.length < 25 && index < eligible.length;
+    index++
+  ) {
+    for (const group of byAO.values()) {
+      if (group[index]) selected.push(group[index]);
+      if (selected.length === 25) break;
+    }
+  }
+  const breakdown = Object.fromEntries(
+    Object.keys(patternRules).map((name) => [
+      name,
+      selected.filter((item) => item.patterns.includes(name)).length,
+    ]),
+  );
+  await writeFile(
+    resolve(target, "shortlist.json"),
+    JSON.stringify(selected, null, 2),
+    { mode: 0o600 },
+  );
+  console.log(
+    "FE_PRIVATE_REVIEW_SUMMARY " +
+      JSON.stringify({
+        eligible: eligible.length,
+        shortlisted: selected.length,
+        aos: new Set(selected.map((item) => item.source.ao)).size,
+        moseyMentioned: selected.filter((item) => item.moseyMentioned).length,
+        patterns: breakdown,
+      }),
+  );
 }
 
 async function main() {
@@ -101,6 +215,7 @@ async function main() {
     JSON.stringify(candidates, null, 2),
     { mode: 0o600 },
   );
+  if (bootcampOnly) await writeBootcampShortlist(target, candidates);
   console.log(
     "FE_PRIVATE_REVIEW_EXPORT " +
       JSON.stringify({
