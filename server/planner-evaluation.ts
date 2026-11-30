@@ -1,3 +1,4 @@
+import { fallbackPlan } from "../src/fallback";
 import {
   plannerRequestSchema,
   plannerResponseSchema,
@@ -88,32 +89,34 @@ export async function runEvaluation(
   )
     throw Error("Live evaluation is restricted to the approved staging host.");
   const results: Record<string, unknown>[] = [];
-  let original: ReturnType<typeof plannerResponseSchema.parse> | undefined;
-  for (const item of [
+  const baseline = plannerRequestSchema.parse({
+    ...evaluationCases[0].request,
+    prompt:
+      "A digging-for-gold coupon and light running workout for 13 PAX in partners. The track is closed.",
+    running: "Light",
+    builder: {
+      title: "Digging for Gold",
+      style: "Dora 1-2-3",
+      gear: ["Coupon"],
+    },
+  });
+  const current = validatePlan(fallbackPlan(baseline).plan, baseline);
+  const cases = [
     ...evaluationCases,
     {
       id: "targeted-refinement",
       request: {
+        ...baseline,
         prompt: "Keep the same theme but remove all equipment and running.",
-        ao: "Gold Rush",
         equipment: "None",
         running: "None",
-        strictSchedule: true,
+        builder: undefined,
+        current,
       },
     },
-  ]) {
-    if (item.id === "targeted-refinement" && !original) {
-      results.push({
-        id: item.id,
-        outcome: "skipped",
-        reason: "No validated AI draft to refine",
-      });
-      continue;
-    }
-    const request = plannerRequestSchema.parse({
-      ...item.request,
-      ...(item.id === "targeted-refinement" ? { current: original!.plan } : {}),
-    });
+  ];
+  for (const item of cases) {
+    const request = plannerRequestSchema.parse(item.request);
     const began = Date.now();
     try {
       const response = await fetcher(new URL("/api/plan-workout", base), {
@@ -144,8 +147,6 @@ export async function runEvaluation(
       }
       const value: unknown = await response.json();
       const result = assessEvaluation(value, request);
-      if (item.id === "coupon-partners" && result.outcome === "ai")
-        original = plannerResponseSchema.parse(value);
       results.push({
         id: item.id,
         ...result,
@@ -170,6 +171,7 @@ export async function runEvaluation(
     paidProviders: false,
     results,
     passed:
-      results.length === 4 && results.every((value) => value.outcome === "ai"),
+      results.length === cases.length &&
+      results.every((value) => value.outcome === "ai"),
   };
 }

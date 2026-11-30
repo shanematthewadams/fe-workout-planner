@@ -84,6 +84,11 @@ jobs:
       - name: Verify deployed staging commit and hosted journey
         if: github.ref == 'refs/heads/studio/ux-streamline'
         run: node scripts/verify-staging.mjs
+      - name: Verify deployed production commit and hosted journey
+        if: github.ref == 'refs/heads/main'
+        run: node scripts/verify-staging.mjs
+        env:
+          FE_HOSTED_TARGET: production
       - name: Verify deployed Exicon catalog without AI
         if: github.ref == 'refs/heads/studio/ux-streamline'
         run: node scripts/verify-exicon-staging.mjs
