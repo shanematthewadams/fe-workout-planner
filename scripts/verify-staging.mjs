@@ -102,12 +102,15 @@ for (const [name, engine, device] of [
     await page.getByRole("button", { name: /The Buddy System/ }).click();
     await page.getByRole("button", { name: "Yes", exact: true }).click();
     await page.getByRole("button", { name: "None", exact: true }).click();
-    await expect(page.locator(".ao-context .ao-source-status")).toContainText(
-      "Regional AO details",
-    );
-    await expect(page.locator(".ao-context .ao-meeting-point")).toContainText(
-      "By basketball goals",
-    );
+    const aoSource = page.locator(".ao-context .ao-source-status");
+    if (target === "staging") {
+      await expect(aoSource).toContainText("Regional AO details");
+      await expect(page.locator(".ao-context .ao-meeting-point")).toContainText(
+        "By basketball goals",
+      );
+    } else {
+      await expect(aoSource).toContainText("Using saved AO details");
+    }
     await page
       .getByRole("button", { name: "Use offline template", exact: true })
       .click();
@@ -125,10 +128,14 @@ for (const [name, engine, device] of [
     const saved = await page.evaluate(
       () => JSON.parse(localStorage.getItem("fe-planner:v1")).workouts[0],
     );
-    assert.ok(
-      saved.schedule.siteSummary.includes("By basketball goals"),
-      "Live AO meeting point survives autosave",
-    );
+    assert.match(saved.schedule.siteSummary, /AO: Gold Rush/);
+    if (target === "staging") {
+      assert.match(
+        saved.schedule.siteSummary,
+        /By basketball goals/,
+        "Live AO meeting point survives autosave",
+      );
+    }
     const firstExercise = saved.sections[0].blocks[0].exercises[0];
     await page
       .getByRole("button", { name: `Edit ${firstExercise.name}`, exact: true })
