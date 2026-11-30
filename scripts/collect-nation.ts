@@ -81,7 +81,11 @@ async function writeBootcampShortlist(target: string, candidates: Source[]) {
       (b.source.eventDate ?? "").localeCompare(a.source.eventDate ?? ""),
   );
   const byAO = new Map<string, typeof eligible>();
+  const seenMain = new Set<string>();
   for (const item of eligible) {
+    const key = normalized(workoutText(item.source, true));
+    if (seenMain.has(key)) continue;
+    seenMain.add(key);
     const ao = item.source.ao ?? "";
     const group = byAO.get(ao) ?? [];
     group.push(item);
@@ -112,7 +116,7 @@ async function writeBootcampShortlist(target: string, candidates: Source[]) {
   console.log(
     "FE_PRIVATE_REVIEW_SUMMARY " +
       JSON.stringify({
-        eligible: eligible.length,
+        eligible: seenMain.size,
         shortlisted: selected.length,
         aos: new Set(selected.map((item) => item.source.ao)).size,
         moseyMentioned: selected.filter((item) => item.moseyMentioned).length,
@@ -137,7 +141,7 @@ async function main() {
   const options = {
     token: process.env.F3_NATION_TOKEN?.trim() ?? "",
     regionId: Number(process.env.F3_REGION_ID),
-    startDate: new Date(Date.now() - (bootcampOnly ? 180 : 120) * 86400000)
+    startDate: new Date(Date.now() - (bootcampOnly ? 365 : 120) * 86400000)
       .toISOString()
       .slice(0, 10),
     endDate,
